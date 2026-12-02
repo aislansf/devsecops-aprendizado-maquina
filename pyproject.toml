@@ -18,6 +18,10 @@ dependencies = [
     "circlify>=0.15.1",
     "category-encoders>=2.11.1",
     "umap-learn>=0.5.12",
+    "rapidfuzz>=3.14.7",
+    "xgboost>=3.4.1",
+    "lightgbm>=4.7.0",
+    "catboost>=1.2.10",
 ]
 
 [dependency-groups]

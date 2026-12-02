@@ -59,6 +59,21 @@ uv add --group docs <pacote>
 
 A versão do Python utilizada está fixada em [`.python-version`](.python-version); o `uv` instala e usa essa versão automaticamente.
 
+### Download do conjunto de dados
+
+Os dados não são versionados no git. Para baixar o [AIT Alert Data Set](https://github.com/ait-aecid/alert-data-set) (licença CC BY 4.0), basta executar o script [`src/data/download.py`](src/data/download.py) com o `uv`:
+
+```bash
+uv run python -m src.data.download
+```
+
+O script baixa a base, traduz colunas, rótulos e descrições para pt-BR e grava dois arquivos em `data/raw/`:
+
+- `alertas.csv`: 2.655.821 alertas dos 8 cenários (~384 MB);
+- `fases.csv`: início e fim de cada fase do ataque, por cenário.
+
+Se os arquivos já existirem, o download é pulado. Para baixar e gerar de novo, use `uv run python -m src.data.download --force`.
+
 ## Desenvolvedores
  - [Contribuidor 1](http://github.com/contribuidor_1)
  - [Contribuidor 2](http://github.com/contribuidor_2)
