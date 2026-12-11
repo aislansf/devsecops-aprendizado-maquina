@@ -40,7 +40,9 @@ A classificação acerta bem o que é volumoso ou muito característico (falso p
 exfiltração, parada de serviço), mas erra a maior parte das fases curtas; por isso o F1 macro
 fica em 0,38 enquanto a acurácia passa de 0,93. Como fila de alarmes, com o limiar
 P(ataque) ≥ 0,76 da política do notebook 05, ela fica em 32,3 alarmes falsos por rede por dia e
-acha 0,845 das janelas de ataque do teste (0,109 no `wilson`); a avaliação decide **iterar**
+acha 0,845 das janelas de ataque do teste (0,109 no `wilson`). Agrupados por host, esses alarmes
+são 9,6 incidentes por rede por dia, cerca de 1,5 analista; a capacidade foi validada com
+referências públicas, mas ainda precisa ser confirmada por um SOC. A avaliação decide **iterar**
 antes de implantar. No reforço, o agente aprendido isola pouco e deixa a escalada de privilégio
 se completar no `harrison`; a melhor política para o SOC é o próprio classificador com limiar de
 0,9. Os detalhes estão em
@@ -165,7 +167,7 @@ uv add <pacote>        # nova dependência (use --group dev ou --group docs se f
 ├── src/
 │   ├── data/               # Download, janelas de 1 min e blocos de 10 min
 │   ├── deployment/         # Apps Streamlit, classificador em lote e monitoramento
-│   └── model/              # Peças de classificação, regressão, agrupamento, anomalia e reforço
+│   └── model/              # Classificação, regressão, agrupamento, anomalia, reforço e fila de alarmes
 ├── tests/                  # Testes do pytest, espelhando src/
 ├── .pre-commit-config.yaml # Hooks de qualidade (ruff, nbstripout)
 ├── .python-version         # Versão do Python usada pelo uv

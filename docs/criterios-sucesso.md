@@ -34,7 +34,7 @@ e a função `tempo_ate_primeiro_alarme` de `src/model/anomalia.py`, a mesma dos
 | 3 | Prever o volume de alertas | coordenação do SOC | XGBoost (`models/regressao_alertas_10min.joblib`) | parcial |
 | 4 | Juntar alertas do mesmo incidente | analista do SOC | K-means (`models/agrupamento_janelas.joblib`) | parcial |
 | 5 | Ser avisado do que destoa do normal | analista do SOC | autoencoder (`models/anomalia_janelas.joblib`) | atendido |
-| 6 | Saber quando isolar um servidor | coordenação do SOC | — | não realizado |
+| 6 | Saber quando isolar um servidor | coordenação do SOC | ambiente do SOC e agente de Q-learning (`models/politica_reforco.joblib`) | parcial |
 
 ---
 
