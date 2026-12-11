@@ -41,9 +41,10 @@ def _limpa_cache():
 
 @pytest.mark.parametrize("app, arquivo", APPS_DE_JANELA.items())
 def test_app_de_janela_preve_um_exemplo_real(app, arquivo):
-    precisa = [PASTA_MODELOS / arquivo, PASTA_MODELOS / "preprocessador_janelas.joblib"]
-    if not all(p.exists() for p in precisa) or not (PASTA_DADOS / "escala.csv").exists():
-        pytest.skip("modelos ou dados processados ausentes")
+    # o modelo leva dentro o pré-processamento; os dados processados dão os exemplos reais
+    precisa = [PASTA_MODELOS / arquivo, PASTA_DADOS / "janelas_1min_host.parquet"]
+    if not all(p.exists() for p in precisa):
+        pytest.skip("modelo ou dados processados ausentes")
 
     at = AppTest.from_file(PASTA_APPS + app, default_timeout=120).run()
     assert not at.exception

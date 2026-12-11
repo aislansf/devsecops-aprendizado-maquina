@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from src.data.janelas import (
+    PrepararEntrada,
     dicionario_janelas,
     hora_ciclica,
     montar_janelas,
@@ -115,3 +116,24 @@ def test_hora_ciclica():
     # 23 h fica mais perto de 0 h do que de 12 h
     assert np.linalg.norm(resultado[3] - resultado[0]) < np.linalg.norm(resultado[3] - resultado[2])
     assert list(nomes_hora_ciclica(None)) == ["hora_seno", "hora_cosseno"]
+
+
+def test_preparar_entrada_codifica_severidades_e_alinha_as_colunas():
+    escalas = {"nivel_wazuh": ["3", "6", "10"], "severidade_suricata": ["3", "2", "1"]}
+    janela = pd.DataFrame(
+        {
+            "alertas_s_nov": [5],  # tipo que o treino não viu: fica de fora
+            "nivel_wazuh_max": pd.array([10], dtype="Int64"),
+            "severidade_suricata_mais_grave": pd.array([None], dtype="Int64"),
+            "tipo_host": ["mail"],
+        }
+    )
+    colunas = [
+        "tipo_host",
+        "alertas_w_acc_400",
+        "nivel_wazuh_max",
+        "severidade_suricata_mais_grave",
+    ]
+    entrada = PrepararEntrada(escalas, colunas).fit(janela).transform(janela)
+    assert list(entrada.columns) == colunas
+    assert entrada.iloc[0].tolist() == ["mail", 0, 3, 0]

@@ -13,9 +13,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator, MetaEstimatorMixin, clone, is_classifier
+from sklearn.base import BaseEstimator, MetaEstimatorMixin, TransformerMixin, clone, is_classifier
+from sklearn.pipeline import Pipeline
 from sklearn.utils import get_tags
 from sklearn.utils.metaestimators import available_if
+
+from src.data.janelas import PrepararEntrada
 
 PRIMEIRO_ROTULO = "fase"
 COLUNA_CONJUNTO = "conjunto"
@@ -166,3 +169,55 @@ class TreinoEmAmostra(MetaEstimatorMixin, BaseEstimator):
         tags.classifier_tags = interno.classifier_tags
         tags.regressor_tags = interno.regressor_tags
         return tags
+
+
+# ---------------------------------------------------------------------------
+# Artefatos autossuficientes: da janela crua à saída do modelo
+# ---------------------------------------------------------------------------
+
+
+class SelecionarColunas(TransformerMixin, BaseEstimator):
+    """Recorta as `colunas` que o modelo usa, na ordem do treino."""
+
+    def __init__(self, colunas: list[str]):
+        self.colunas = colunas
+
+    def fit(self, X, y=None):
+        return self
+
+    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
+        return X[list(self.colunas)]
+
+    def get_feature_names_out(self, input_features=None) -> np.ndarray:
+        return np.asarray(self.colunas, dtype=object)
+
+    def __sklearn_is_fitted__(self) -> bool:
+        return True
+
+
+def como_no_treino(estimador, X):
+    """`X` no tipo com que o estimador foi treinado: `DataFrame` se ele guardou os nomes das
+    colunas (`feature_names_in_`), matriz do NumPy se não. Evita o aviso do scikit-learn."""
+    return X if hasattr(estimador, "feature_names_in_") else np.asarray(X)
+
+
+def pipeline_de_janela(preprocessador, escalas: dict, atributos: list[str], final) -> Pipeline:
+    """`Pipeline` que recebe a janela crua (formato de `janelas_1min_host.parquet`).
+
+    Os três primeiros passos são os mesmos nos modelos de janela; `final` é o par
+    (nome, estimador já ajustado) que recebe os atributos:
+
+    1. `entrada`: severidades pela escala ordinal e colunas do treino (`PrepararEntrada`);
+    2. `preprocessador`: o `ColumnTransformer` do notebook 03;
+    3. `colunas`: os atributos que o modelo usa (`SelecionarColunas`).
+
+    Para a base já preparada do notebook 03, use só o fim: `artefato[-2:]`.
+    """
+    return Pipeline(
+        [
+            ("entrada", PrepararEntrada(escalas, list(preprocessador.feature_names_in_))),
+            ("preprocessador", preprocessador),
+            ("colunas", SelecionarColunas(list(atributos))),
+            final,
+        ]
+    )

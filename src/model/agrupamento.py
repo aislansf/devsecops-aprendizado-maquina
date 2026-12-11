@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator, ClusterMixin
+from sklearn.base import BaseEstimator, ClusterMixin, clone
 from sklearn.cluster import kmeans_plusplus
 from sklearn.metrics import (
     adjusted_mutual_info_score,
@@ -32,6 +32,8 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import GridSearchCV
 from sklearn.pipeline import Pipeline
+
+from src.model.base import como_no_treino, pipeline_de_janela
 
 RUIDO = -1
 #: Máximo de pontos usados na silhueta (ela custa n² distâncias)
@@ -356,3 +358,55 @@ class SOM(ClusterMixin, BaseEstimator):
 
     def predict(self, X):
         return pairwise_distances(np.asarray(X, dtype=float), self.cluster_centers_).argmin(axis=1)
+
+
+# ---------------------------------------------------------------------------------------------
+# Arquivo do modelo: da janela crua ao grupo, com o nome de cada grupo
+# ---------------------------------------------------------------------------------------------
+
+
+class GruposNomeados(ClusterMixin, BaseEstimator):
+    """Um algoritmo de agrupamento que guarda junto o nome de cada grupo.
+
+    `nomes` ({grupo: nome}) vem de `nomear_grupos`, na linguagem do SOC. `ja_ajustado` envolve
+    um modelo já treinado; `fit` treina uma cópia de `estimador`.
+    """
+
+    def __init__(self, estimador, nomes: dict | None = None):
+        self.estimador = estimador
+        self.nomes = nomes
+
+    def fit(self, X, y=None):
+        self.estimador_ = clone(self.estimador).fit(np.asarray(X))
+        self.labels_ = self.estimador_.labels_
+        return self
+
+    @classmethod
+    def ja_ajustado(cls, estimador, nomes: dict | None = None) -> GruposNomeados:
+        envoltorio = cls(estimador, nomes)
+        envoltorio.estimador_ = estimador
+        return envoltorio
+
+    def predict(self, X) -> np.ndarray:
+        return self.estimador_.predict(como_no_treino(self.estimador_, X))
+
+    def nome(self, grupo: int) -> str | None:
+        """Nome do grupo, ou `None` se ele não tiver nome."""
+        return (self.nomes or {}).get(int(grupo))
+
+
+def montar_artefato(
+    modelo, atributos: list[str], preprocessador, escalas: dict, nomes: dict
+) -> Pipeline:
+    """O arquivo `models/agrupamento_janelas.joblib`: da janela crua ao grupo.
+
+    Junta, já ajustados, tudo o que uma janela nova precisa (`pipeline_de_janela`): as escalas
+    ordinais, o pré-processador do notebook 03, as colunas de comportamento e, no passo
+    `modelo`, o algoritmo vencedor com o nome de cada grupo (`GruposNomeados`).
+
+    `predict` recebe janelas no formato de `janelas_1min_host.parquet` e devolve o grupo;
+    `artefato[-1].nome(grupo)` dá o nome dele.
+    """
+    nomes = {int(g): str(n) for g, n in nomes.items()}
+    final = ("modelo", GruposNomeados.ja_ajustado(modelo, nomes))
+    return pipeline_de_janela(preprocessador, escalas, atributos, final)

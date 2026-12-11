@@ -1,7 +1,8 @@
 """App Streamlit: detecção de anomalia numa janela de 1 minuto por host.
 
 Usa o detector vencedor do notebook 04-4 (`models/anomalia_janelas.joblib`), treinado só com
-janelas normais, e o limiar gravado com ele.
+janelas normais: um `Pipeline` que recebe a janela crua e leva dentro o próprio
+pré-processamento e o limiar do alarme.
 Execute com `uv run invoke app-anomalia`.
 """
 
@@ -18,22 +19,21 @@ cabecalho(
     "Dada uma janela de 1 minuto de alertas de um host, o detector diz se ela foge do "
     "comportamento normal visto no treino.",
 )
-artefato = exigir(modelo(ARQUIVO), ARQUIVO, "04-4-modelagem-deteccao-anomalia.ipynb")
-limiar = artefato["limiar"]
+detector = exigir(modelo(ARQUIVO), ARQUIVO, "04-4-modelagem-deteccao-anomalia.ipynb")
+com_limiar = detector.named_steps["detector"]
+limiar = com_limiar.limiar_
 st.caption(
-    f"Modelo: {artefato['nome']} · limiar = percentil {artefato['percentil_limiar']} do erro "
+    f"Modelo: {com_limiar.nome} · limiar = percentil {com_limiar.percentil} do erro "
     "nas janelas normais do treino"
 )
 
-resultado = formulario_janela("Realizar predição")
-if resultado is not None:
-    _, atributos = resultado
-    X = atributos[artefato["atributos"]].to_numpy()
-    score = float(score_anomalia(artefato["detector"], X)[0])
+janela = formulario_janela("Realizar predição", detector)
+if janela is not None:
+    score = float(score_anomalia(detector, janela)[0])
     razao = score / limiar
 
     st.subheader("Saída")
-    if score > limiar:
+    if detector.predict(janela)[0] == -1:
         st.error(f"Esta janela é uma **anomalia**: o score é {br(razao, 1)} vezes o limiar.")
     else:
         st.success(f"Esta janela é **normal**: o score é {br(razao, 2)} vezes o limiar.")

@@ -23,7 +23,6 @@ import pandas as pd
 
 from src.data.blocos import CONTAGENS_IDS, adicionar_defasagens
 from src.data.janelas import FALSO_POSITIVO
-from src.deployment.classificador import codificar_severidades, ler_escalas
 
 RAIZ = Path(__file__).resolve().parents[2]
 PASTA_MODELOS = RAIZ / "models"
@@ -71,16 +70,6 @@ def ler_json(nome: str, pasta: Path | None = None) -> dict:
     """Lê `models/<nome>` (resumo do modelo); `{}` se não existir."""
     arquivo = Path(pasta or PASTA_MODELOS) / nome
     return json.loads(arquivo.read_text(encoding="utf-8")) if arquivo.exists() else {}
-
-
-def escalas_padrao(pasta_dados: Path = PASTA_DADOS) -> dict[str, list[str]]:
-    """Níveis das escalas ordinais (`escala.csv`); sem o arquivo, as escalas da base."""
-    if (Path(pasta_dados) / "escala.csv").exists():
-        return ler_escalas(pasta_dados)
-    return {
-        "nivel_wazuh": [str(n) for n in range(16)],
-        "severidade_suricata": ["3", "2", "1"],
-    }
 
 
 # ---------------------------------------------------------------------------------------------
@@ -169,22 +158,6 @@ def montar_janela(
     for coluna in ["nivel_wazuh_max", "severidade_suricata_mais_grave"]:
         df[coluna] = df[coluna].astype("Int64")
     return df
-
-
-def preparar_janela(janela: pd.DataFrame, preprocessador, escalas: dict) -> pd.DataFrame:
-    """Passa a janela crua pela escala ordinal e pelo pré-processador do treino (notebook 03).
-
-    Devolve os atributos com os nomes de saída do pré-processador (`n_alertas`, `hora_seno`,
-    `tipo_host_mail`...), que são as colunas que os três modelos de janela leem.
-    """
-    X, _ = codificar_severidades(janela, escalas)
-    entrada = X.reindex(columns=list(preprocessador.feature_names_in_))
-    contagens = [c for c in entrada.columns if c.startswith("alertas_")]
-    entrada[contagens] = entrada[contagens].fillna(0)
-    atributos = preprocessador.transform(entrada)
-    if not isinstance(atributos, pd.DataFrame):
-        atributos = pd.DataFrame(atributos, columns=preprocessador.get_feature_names_out())
-    return atributos
 
 
 def exemplos_janelas(pasta_dados: Path = PASTA_DADOS, cenarios=None) -> pd.DataFrame:

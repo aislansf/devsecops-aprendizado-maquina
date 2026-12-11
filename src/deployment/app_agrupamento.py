@@ -1,12 +1,12 @@
 """App Streamlit: agrupamento das janelas de 1 minuto por host pelo comportamento.
 
-Usa o modelo vencedor do notebook 04-3 (`models/agrupamento_janelas.joblib`).
+Usa o modelo vencedor do notebook 04-3 (`models/agrupamento_janelas.joblib`), um `Pipeline` que
+recebe a janela crua e leva dentro o próprio pré-processamento e o nome de cada grupo.
 Execute com `uv run invoke app-agrupamento`.
 """
 
 import streamlit as st
 
-from src.deployment.entradas import ler_json
 from src.deployment.interface import cabecalho, exigir, formulario_janela, modelo
 
 ARQUIVO = "agrupamento_janelas.joblib"
@@ -16,20 +16,22 @@ cabecalho(
     "Dada uma janela de 1 minuto de alertas de um host, o modelo diz a qual grupo de "
     "comportamento parecido ela pertence. Os grupos foram achados sem usar os rótulos.",
 )
-pipeline = exigir(modelo(ARQUIVO), ARQUIVO, "04-3-modelagem-clusterizacao.ipynb")
-nomes = ler_json("metricas_agrupamento.json").get("nomes_dos_grupos", {})
-st.caption(f"Modelo: `{type(pipeline[-1]).__name__}` com {pipeline[-1].n_clusters} grupos")
+agrupador = exigir(modelo(ARQUIVO), ARQUIVO, "04-3-modelagem-clusterizacao.ipynb")
+grupos = agrupador.named_steps["modelo"]
+nomes = grupos.nomes or {}
+algoritmo = grupos.estimador_
+k = getattr(algoritmo, "n_clusters", len(nomes))
+st.caption(f"Modelo: `{type(algoritmo).__name__}` com {k} grupos")
 
-resultado = formulario_janela("Realizar predição")
-if resultado is not None:
-    _, atributos = resultado
-    grupo = int(pipeline.predict(atributos.reindex(columns=pipeline.feature_names_in_))[0])
+janela = formulario_janela("Realizar predição", agrupador)
+if janela is not None:
+    grupo = int(agrupador.predict(janela)[0])
 
     st.subheader("Saída")
-    descricao = nomes.get(str(grupo))
+    descricao = grupos.nome(grupo)
     st.info(
         f"Esta janela pertence ao **grupo {grupo}**" + (f": {descricao}." if descricao else ".")
     )
     if nomes:
         with st.expander("Todos os grupos (tipos de alerta mais frequentes e volume médio)"):
-            st.table({f"grupo {k}": v for k, v in nomes.items()})
+            st.table({f"grupo {g}": n for g, n in sorted(nomes.items())})

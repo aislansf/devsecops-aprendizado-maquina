@@ -1,7 +1,9 @@
 """Peças de tela compartilhadas pelos apps Streamlit dos modelos.
 
 O formulário da janela de 1 minuto é o mesmo nos apps de classificação, agrupamento e
-anomalia: só muda o modelo que recebe os atributos e a frase do resultado.
+anomalia: só muda o modelo que recebe a janela e a frase do resultado. Os três modelos levam
+dentro o próprio pré-processamento (escalas, pré-processador do notebook 03 e atributos) e
+recebem a janela crua; o formulário tira deles os tipos de host e de alerta que oferece.
 """
 
 from __future__ import annotations
@@ -14,10 +16,8 @@ from src.deployment.entradas import (
     codigo_da_coluna,
     colunas_codigo,
     colunas_por_ids,
-    escalas_padrao,
     exemplos_janelas,
     montar_janela,
-    preparar_janela,
     tipos_host,
 )
 
@@ -78,18 +78,16 @@ def _valor_ou_ausente(valor):
     return AUSENTE if pd.isna(valor) else int(valor)
 
 
-def formulario_janela(botao: str) -> tuple[pd.DataFrame, pd.DataFrame] | None:
+def formulario_janela(botao: str, artefato) -> pd.DataFrame | None:
     """Formulário da janela de 1 minuto por host.
 
-    Devolve a janela crua e os atributos pré-processados quando o botão é apertado, ou
-    `None` enquanto não for.
+    `artefato` é o modelo do app, um `Pipeline` que recebe a janela crua (`pipeline_de_janela`):
+    dele vêm o pré-processador e as escalas que definem os campos. Devolve a janela crua, no
+    formato de `janelas_1min_host.parquet`, quando o botão é apertado, ou `None` enquanto não
+    for.
     """
-    pre = exigir(
-        modelo("preprocessador_janelas.joblib"),
-        "preprocessador_janelas.joblib",
-        "03-preparacao.ipynb",
-    )
-    escalas = escalas_padrao()
+    pre = artefato.named_steps["preprocessador"]
+    escalas = artefato.named_steps["entrada"].escalas
     codigos = colunas_codigo(list(pre.feature_names_in_))
     hosts = tipos_host(pre)
     niveis_wazuh = [AUSENTE, *[int(n) for n in escalas["nivel_wazuh"]]]
@@ -182,4 +180,4 @@ def formulario_janela(botao: str) -> tuple[pd.DataFrame, pd.DataFrame] | None:
             ],
             hide_index=True,
         )
-    return janela, preparar_janela(janela, pre, escalas)
+    return janela

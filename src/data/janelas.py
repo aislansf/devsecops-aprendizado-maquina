@@ -10,12 +10,20 @@ construção e podem ser recriados reindexando o `minuto` de cada host.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin
 
 CHAVE_JANELA = ["cenario", "host", "minuto"]
 FALSO_POSITIVO = "falso_positivo"
 SEM_ROTULO = "sem_rotulo"
+# Escala de origem (`escala.csv`) de cada severidade da janela
+ESCALA_DA_COLUNA = {
+    "nivel_wazuh_max": "nivel_wazuh",
+    "severidade_suricata_mais_grave": "severidade_suricata",
+}
 
 
 def _categorias(serie: pd.Series) -> list:
@@ -204,3 +212,57 @@ def hora_ciclica(hora) -> np.ndarray:
 def nomes_hora_ciclica(_transformador, _entrada=None) -> np.ndarray:
     """Nomes das colunas geradas por `hora_ciclica` (para o `FunctionTransformer`)."""
     return np.array(["hora_seno", "hora_cosseno"], dtype=object)
+
+
+def ler_escalas(pasta_dados: str | Path) -> dict[str, list[str]]:
+    """Níveis de cada escala ordinal (`escala.csv`), na ordem."""
+    escala = pd.read_csv(Path(pasta_dados) / "escala.csv", sep=";", dtype={"nivel": str})
+    escala = escala.sort_values(["coluna", "ordem"])
+    return escala.groupby("coluna")["nivel"].apply(list).to_dict()
+
+
+def codificar_severidades(janelas: pd.DataFrame, escalas: dict) -> tuple[pd.DataFrame, int]:
+    """Troca as severidades pelo código da escala (0 = ausente), como no notebook 03.
+
+    Um valor fora da escala do treino vira 0 e é contado, em vez de derrubar o lote.
+    """
+    X = janelas.copy()
+    fora_da_escala = 0
+    for coluna, origem in ESCALA_DA_COLUNA.items():
+        niveis = pd.to_numeric(pd.Series(escalas[origem])).tolist()
+        codigo_do_nivel = {nivel: i + 1 for i, nivel in enumerate(niveis)}
+        valores = pd.to_numeric(X[coluna]).astype("Float64")
+        codigos = valores.map(codigo_do_nivel)
+        fora_da_escala += int((valores.notna() & codigos.isna()).sum())
+        X[coluna] = codigos.fillna(0).astype(int)
+    return X, fora_da_escala
+
+
+class PrepararEntrada(TransformerMixin, BaseEstimator):
+    """Leva a janela crua (formato de `janelas_1min_host.parquet`) à entrada do pré-processador.
+
+    Faz o que vem antes do `ColumnTransformer` do notebook 03: codifica as severidades pela
+    escala ordinal e alinha as colunas às `colunas` do treino. Contagens de tipos de alerta que
+    não aparecem na janela valem zero; colunas que o treino não viu ficam de fora. Não aprende
+    nada: `escalas` e `colunas` vêm prontas do notebook 03.
+
+    - `escalas`: níveis de `escala.csv` (`ler_escalas`), inclusive a ordem das fases;
+    - `colunas`: as colunas de entrada do pré-processador (`feature_names_in_`).
+    """
+
+    def __init__(self, escalas: dict, colunas: list[str]):
+        self.escalas = escalas
+        self.colunas = colunas
+
+    def fit(self, X, y=None):
+        return self
+
+    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
+        codificado, _ = codificar_severidades(X, self.escalas)
+        entrada = codificado.reindex(columns=list(self.colunas))
+        contagens = [c for c in entrada.columns if c.startswith("alertas_")]
+        entrada[contagens] = entrada[contagens].fillna(0)
+        return entrada
+
+    def __sklearn_is_fitted__(self) -> bool:
+        return True
