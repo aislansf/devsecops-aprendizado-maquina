@@ -211,3 +211,8 @@ docs/imagens/implantacao/
 /reports/**
 !/reports/**/
 !/reports/**/.gitkeep
+
+### Configuração local do Claude Code ###
+# launch.json (servidores de pré-visualização) e settings.local.json são de cada máquina.
+.claude/launch.json
+.claude/settings.local.json
