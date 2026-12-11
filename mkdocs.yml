@@ -1,8 +1,9 @@
-site_name: Nome do projeto
-site_description: Descrição do projeto
-site_url: http://url_do_repositorio
-repo_url: http://url_do_repositorio
-repo_name: nome-do-repositorio
+site_name: Alertas de intrusão com aprendizado de máquina
+site_description: >-
+  Classificação, predição, agrupamento e detecção de anomalia sobre os 2,66 milhões de
+  alertas do AIT Alert Data Set (Wazuh, Suricata e AMiner), seguindo o CRISP-DM.
+repo_url: https://github.com/aislansf/devsecops-aprendizado-maquina
+repo_name: aislansf/devsecops-aprendizado-maquina
 
 nav:
   - Descrição do projeto: index.md

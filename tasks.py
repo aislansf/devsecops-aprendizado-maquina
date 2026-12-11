@@ -14,8 +14,32 @@ def lab(c):
 
 @task
 def app(c):
-    """Executa a aplicação Streamlit definida em src/deployment/app.py."""
+    """Executa a aplicação Streamlit com os quatro modelos (src/deployment/app.py)."""
     c.run("streamlit run src/deployment/app.py")
+
+
+@task
+def app_classificacao(c):
+    """Executa só o app de classificação da fase (src/deployment/app_classificacao.py)."""
+    c.run("streamlit run src/deployment/app_classificacao.py")
+
+
+@task
+def app_regressao(c):
+    """Executa só o app de predição de alertas (src/deployment/app_regressao.py)."""
+    c.run("streamlit run src/deployment/app_regressao.py")
+
+
+@task
+def app_agrupamento(c):
+    """Executa só o app de agrupamento (src/deployment/app_agrupamento.py)."""
+    c.run("streamlit run src/deployment/app_agrupamento.py")
+
+
+@task
+def app_anomalia(c):
+    """Executa só o app de detecção de anomalia (src/deployment/app_anomalia.py)."""
+    c.run("streamlit run src/deployment/app_anomalia.py")
 
 
 @task
