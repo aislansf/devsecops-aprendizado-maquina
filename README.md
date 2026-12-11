@@ -106,10 +106,22 @@ código, nesta ordem.
     uv run python -m src.data.download
     ```
 
-2. **Executar os notebooks em ordem**, de `00` a `06` (`uv run invoke lab` abre o
-   JupyterLab). Os notebooks de modelagem têm um modo rápido (`RAPIDO = True`) para conferir
-   que tudo roda; só a execução completa (`RAPIDO = False`) grava os modelos em `models/` e as
-   figuras em `docs/imagens/`.
+2. **Executar os notebooks em ordem**, de `00` a `06`. Um comando roda todos, na sequência
+   do CRISP-DM (cerca de 40 minutos na execução completa):
+
+    ```bash
+    uv run invoke notebooks                # execução completa: grava models/ e docs/imagens/
+    uv run invoke notebooks --rapido       # modo rápido: confere que tudo roda, sem gravar
+    uv run invoke notebooks --desde 04-1   # continua a partir de um notebook
+    uv run invoke notebooks --ate 03       # para num notebook (aqui, até a preparação)
+    ```
+
+    Os notebooks de modelagem têm um modo rápido (`RAPIDO = True`) para conferir que tudo
+    roda; só a execução completa (`RAPIDO = False`) grava os modelos em `models/` e as figuras
+    em `docs/imagens/`. O comando troca o `RAPIDO` só na memória (os arquivos do repositório
+    não mudam), grava as cópias executadas em `reports/notebooks/`, para no primeiro erro e
+    baixa a base antes, se ela ainda não existir. Para abrir um notebook e rodar à mão, use
+    `uv run invoke lab` (JupyterLab).
 
 3. **Usar os resultados**:
 
@@ -125,6 +137,7 @@ código, nesta ordem.
 ### Outras tarefas
 
 ```bash
+uv run invoke notebooks  # todos os notebooks, de 00 a 06 (--rapido, --desde, --ate)
 uv run invoke test     # testes com o pytest
 uv run invoke lint     # verificação com o ruff
 uv run invoke fmt      # formatação com o ruff
