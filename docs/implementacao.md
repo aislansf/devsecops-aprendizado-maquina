@@ -26,8 +26,7 @@ O serviço refaz, com os alertas brutos e **sem rótulos**, o mesmo caminho do t
 flowchart LR
     A["lote de alertas brutos<br/>formato de data/raw/alertas.csv"] --> B["tratar_alertas<br/>tipo de host, intervalo"]
     B --> C["montar_janelas<br/>1 min por host"]
-    C --> D["preprocessador_janelas.joblib<br/>ajustado no treino"]
-    D --> E["classificacao_fase.joblib<br/>fase e P(ataque)"]
+    C --> E["classificacao_fase.joblib<br/>escalas, pré-processador do treino,<br/>atributos e modelo: fase e P(ataque)"]
     E --> F["limiar de alarme<br/>politica_alarme.json: 0,76"]
     F --> G["fila em CSV<br/>analista do SOC"]
     E -.-> H["monitoramento()<br/>avisos por lote"]
@@ -41,8 +40,10 @@ uv run python -m src.deployment.classificador entrada.csv saida.csv
 
 A entrada é um CSV no formato de `data/raw/alertas.csv`, com as colunas `cenario`, `tempo`,
 `ids`, `codigo`, `host`, `nivel_wazuh` e `severidade_suricata` (os rótulos, se vierem, são
-descartados). A saída tem uma linha por janela, ordenada pela P(ataque). As opções
-`--modelos` e `--dados` apontam para outras pastas de modelos e de `escala.csv`.
+descartados). A saída tem uma linha por janela, ordenada pela P(ataque). A opção `--modelos`
+aponta para outra pasta de modelos. O serviço só precisa de dois arquivos: o
+`classificacao_fase.joblib`, que leva dentro as escalas ordinais, o pré-processador ajustado no
+treino, a lista de atributos e o modelo, e o `politica_alarme.json`, com o limiar.
 
 O serviço guarda estado entre os lotes: o último alerta de cada host (para o intervalo entre
 alertas não recomeçar a cada lote) e o último minuto já classificado (para contar alertas
@@ -95,7 +96,8 @@ os campos com um caso real dos cenários de teste.
 Nos apps de janela, o formulário pede a contagem de cada tipo de alerta, o tipo de host, a
 hora, as severidades e o intervalo médio. Total de alertas, tipos distintos, entropia e
 contagem por IDS são calculados a partir das contagens (`src/deployment/entradas.py`), e a
-janela passa pelo mesmo pré-processador do treino.
+janela vai crua para o modelo: cada arquivo leva dentro as escalas, o mesmo pré-processador do
+treino e a lista de atributos, e o app não lê mais nenhum outro arquivo.
 
 O modelo de regressão prevê só os próximos 10 minutos. Para horizontes maiores, a previsão
 de cada bloco vira a entrada do bloco seguinte (`prever_horizonte`). Nos 2 cenários de teste,

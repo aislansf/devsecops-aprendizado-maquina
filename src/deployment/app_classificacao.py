@@ -1,6 +1,7 @@
 """App Streamlit: classificação da fase do ataque numa janela de 1 minuto por host.
 
-Usa o modelo vencedor do notebook 04-1 (`models/classificacao_fase.joblib`).
+Usa o modelo vencedor do notebook 04-1 (`models/classificacao_fase.joblib`), um `Pipeline` que
+recebe a janela crua e leva dentro o próprio pré-processamento.
 Execute com `uv run invoke app-classificacao`.
 """
 
@@ -9,7 +10,6 @@ import streamlit as st
 
 from src.deployment.interface import cabecalho, exigir, formulario_janela, modelo
 from src.formatacao import br_pct
-from src.model.classificacao import probabilidades
 
 ARQUIVO = "classificacao_fase.joblib"
 
@@ -18,14 +18,12 @@ cabecalho(
     "Dada uma janela de 1 minuto de alertas de um host, o modelo diz em que fase do ataque "
     "ela está, ou se é só ruído normal (falso_positivo).",
 )
-artefato = exigir(modelo(ARQUIVO), ARQUIVO, "04-1-modelagem-classificacao.ipynb")
-classificador = artefato["modelo"]
-st.caption(f"Modelo: `{type(classificador).__name__}`")
+classificador = exigir(modelo(ARQUIVO), ARQUIVO, "04-1-modelagem-classificacao.ipynb")
+st.caption(f"Modelo: `{type(classificador.named_steps['modelo'].estimador_).__name__}`")
 
-resultado = formulario_janela("Realizar predição")
-if resultado is not None:
-    _, atributos = resultado
-    proba = probabilidades(classificador, atributos[artefato["atributos"]])[0]
+janela = formulario_janela("Realizar predição", classificador)
+if janela is not None:
+    proba = classificador.predict_proba(janela)[0]
     classes = pd.Series(proba, index=classificador.classes_).sort_values(ascending=False)
     fase = classes.index[0]
 

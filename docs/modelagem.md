@@ -364,8 +364,9 @@ mesmos alertas que a rotina.
 
 Cada grupo recebe um nome por uma regra fixa (`nomear_grupos`): os tipos de alerta presentes em
 pelo menos metade das janelas do grupo (no máximo dois, ignorando o `W-All-Evt`, que só repete o
-Suricata) e o volume mediano por minuto. Os nomes vêm de `models/metricas_agrupamento.json`; a
-leitura e o % de ataque, da tabela do notebook 04-3.
+Suricata) e o volume mediano por minuto. Os nomes vêm de `models/metricas_agrupamento.json` e
+vão também dentro do `models/agrupamento_janelas.joblib`; a leitura e o % de ataque, da tabela
+do notebook 04-3.
 
 | Grupo | Nome | O que é | % de ataque (treino · teste) |
 |:-:|:---|:---|:-:|
@@ -577,11 +578,11 @@ está.
 |:---|:---|
 | `data/processed/janelas_1min_host_preparado.parquet` | base das tarefas 2, 4 e 5: chaves, `conjunto`, 96 atributos e rótulos |
 | `data/processed/blocos_10min_host.parquet` | base da tarefa 3: blocos de 10 minutos por host, com histórico e alvo |
-| `models/preprocessador_janelas.joblib` | `ColumnTransformer` ajustado no treino; prepara janelas novas para os modelos das tarefas 2, 4 e 5 |
-| `models/classificacao_fase.joblib` | dicionário com `modelo` (`RandomForestClassifier`), `atributos` (96) e `classes` (11 fases) |
+| `models/preprocessador_janelas.joblib` | `ColumnTransformer` ajustado no treino; vai dentro dos arquivos dos modelos das tarefas 2, 4 e 5 |
+| `models/classificacao_fase.joblib` | `Pipeline` autossuficiente (`montar_artefato`): da janela crua (formato de `janelas_1min_host.parquet`) às probabilidades das 11 fases. Passos: `entrada` (escalas ordinais), `preprocessador` (o do notebook 03), `colunas` (os 96 atributos) e `modelo` (o vencedor, com `predict_proba` garantido) |
 | `models/regressao_alertas_10min.joblib` | `Pipeline` com o pré-processamento dos blocos e a `GridSearchCV` ajustada, cujo melhor estimador é o XGBoost em `log1p` |
-| `models/agrupamento_janelas.joblib` | `Pipeline` com a seleção das 84 colunas de comportamento e o `KMeans` com 8 centróides |
-| `models/anomalia_janelas.joblib` | dicionário com `detector` (autoencoder ajustado), `limiar`, `percentil_limiar` (99), `atributos`, `nome` e `parametros` |
+| `models/agrupamento_janelas.joblib` | `Pipeline` autossuficiente (`montar_artefato`): da janela crua ao grupo. Passos: `entrada`, `preprocessador`, `colunas` (as 84 de comportamento) e `modelo` (o `KMeans` com 8 centróides e o nome de cada grupo, `GruposNomeados`) |
+| `models/anomalia_janelas.joblib` | `Pipeline` autossuficiente (`montar_artefato`): da janela crua ao score e ao alarme. Passos: `entrada`, `preprocessador`, `colunas` (os 96 atributos) e `detector` (o autoencoder ajustado com o limiar do percentil 99, `DetectorComLimiar`) |
 | `models/metricas_classificacao.json` | validação por cenário dos 6 modelos, métricas de teste, recall por fase e pergunta binária |
 | `models/metricas_regressao.json` | atributos, cenários, validação média e teste do vencedor e do ingênuo |
 | `models/metricas_agrupamento.json` | escolha de k, comparação dos algoritmos, avaliação no treino e no teste e nomes dos grupos |
@@ -594,8 +595,10 @@ está.
 | `docs/imagens/modelagem/anomalias/*.png` | Isolation Forest à mão, volume × composição, comparação, AP por cenário, curva PR, score no tempo e mapa da PCA |
 | `docs/imagens/modelagem/reforco/*.png` | limiares das bases, validação do γ, retorno no teste, política aprendida e linha do tempo no `wilson` |
 
-Os modelos de classificação, agrupamento e anomalia recebem janelas **já preparadas**: uma
-janela nova passa antes pela codificação das severidades e pelo
-`models/preprocessador_janelas.joblib`. O modelo de regressão traz o próprio pré-processamento
-e recebe as 18 colunas do bloco em unidades de negócio. A avaliação comparada dos resultados
+Os modelos de classificação, agrupamento e anomalia recebem a janela **crua**, no formato de
+`janelas_1min_host.parquet`: cada arquivo leva dentro a codificação das severidades, o
+pré-processador do notebook 03 e a lista de atributos (`pipeline_de_janela`, em
+`src/model/base.py`), e não depende de nenhum outro. Para a base já preparada, basta o fim do
+pipeline (`artefato[-2:]`). O modelo de regressão também traz o próprio pré-processamento e
+recebe as 18 colunas do bloco em unidades de negócio. A avaliação comparada dos resultados
 está em [Avaliação dos resultados](avaliacao.md).

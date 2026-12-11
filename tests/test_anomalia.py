@@ -1,14 +1,18 @@
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.compose import ColumnTransformer
 from sklearn.model_selection import GridSearchCV
+from sklearn.preprocessing import MinMaxScaler, OneHotEncoder
 
 from src.model.anomalia import (
     AutoencoderDetector,
+    DetectorComLimiar,
     IQRDetector,
     NormaisPorCenario,
     ZScoreDetector,
     metricas_detector,
+    montar_artefato,
     score_anomalia,
     tempo_ate_primeiro_alarme,
 )
@@ -106,3 +110,66 @@ def test_tempo_ate_primeiro_alarme():
     assert resultado["janelas_em_alarme"].iloc[0] == 2
     assert resultado["duracao_min"].iloc[0] == 7
     assert np.isnan(resultado["atraso_min"].iloc[1])
+
+
+ESCALAS = {"nivel_wazuh": ["3", "6", "10"], "severidade_suricata": ["3", "2", "1"]}
+
+
+def _janelas_e_preprocessador():
+    """Janelas cruas de dois comportamentos e um pré-processador ajustado nelas."""
+    rng = np.random.default_rng(0)
+    n = 40
+    rotina = rng.random(n) < 0.8
+    janelas = pd.DataFrame(
+        {
+            "n_alertas": np.where(rotina, 1, 40),
+            "alertas_w_acc_400": np.where(rotina, 0, 40),
+            "alertas_w_sys_dov": np.where(rotina, 1, 0),
+            "nivel_wazuh_max": pd.array(np.where(rotina, 3, 10), dtype="Int64"),
+            "severidade_suricata_mais_grave": pd.array([None] * n, dtype="Int64"),
+            "tipo_host": np.where(rotina, "mail", "webserver"),
+        }
+    )
+    entrada = list(janelas.columns)
+    preparado = janelas.assign(
+        nivel_wazuh_max=np.where(rotina, 1, 3), severidade_suricata_mais_grave=0
+    )
+    pre = ColumnTransformer(
+        [
+            ("numericas", MinMaxScaler(), entrada[:-1]),
+            ("nominal", OneHotEncoder(sparse_output=False), ["tipo_host"]),
+        ],
+        verbose_feature_names_out=False,
+    ).set_output(transform="pandas")
+    X = pre.fit_transform(preparado)
+    return janelas, pre, X, rotina
+
+
+def test_detector_com_limiar_marca_acima_do_percentil_dos_normais():
+    X = _normais()
+    detector = DetectorComLimiar(ZScoreDetector(), percentil=99, nome="z").fit(X)
+    assert detector.limiar_ == pytest.approx(
+        np.percentile(score_anomalia(detector.detector_, X), 99)
+    )
+    assert (detector.predict(X) == -1).mean() == pytest.approx(0.01, abs=0.005)
+    distante = np.array([[0.0, 0.0, 0.0], [12.0, 0.0, 0.0]])
+    assert detector.predict(distante).tolist() == [1, -1]
+    assert np.allclose(
+        score_anomalia(detector, distante), score_anomalia(detector.detector_, distante)
+    )
+
+
+def test_artefato_de_anomalia_recebe_a_janela_crua_e_usa_o_limiar():
+    janelas, pre, X, rotina = _janelas_e_preprocessador()
+    atributos = list(X.columns)
+    detector = ZScoreDetector(robust=True).fit(X.loc[rotina, atributos].to_numpy())
+    limiar = float(np.percentile(score_anomalia(detector, X.loc[rotina].to_numpy()), 99))
+
+    artefato = montar_artefato(detector, atributos, pre, ESCALAS, limiar, 99, "z robusto")
+
+    score = score_anomalia(artefato, janelas)
+    assert np.allclose(score, score_anomalia(detector, X[atributos].to_numpy()))
+    assert np.allclose(score_anomalia(artefato[-2:], X), score)
+    assert np.array_equal(artefato.predict(janelas) == -1, score > limiar)
+    assert (artefato.predict(janelas)[~rotina] == -1).all()  # o comportamento raro dispara
+    assert artefato[-1].limiar_ == limiar and artefato[-1].nome == "z robusto"

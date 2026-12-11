@@ -5,15 +5,18 @@ from sklearn.cluster import DBSCAN, KMeans
 from sklearn.compose import ColumnTransformer
 from sklearn.model_selection import GridSearchCV, cross_validate
 from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import MinMaxScaler, OneHotEncoder
 
 from src.model.agrupamento import (
     METRICAS,
     BaseInteira,
+    GruposNomeados,
     Subamostras,
     ami,
     ari,
     concordancia,
     maior_grupo,
+    montar_artefato,
     n_grupos,
     neg_davies_bouldin,
     nomear_grupos,
@@ -186,3 +189,61 @@ def test_fuzzy_c_means_pertinencias_somam_um():
     X, _ = _tres_nuvens()
     modelo = FuzzyCMeans(n_clusters=3, random_state=0).fit(X)
     assert np.allclose(modelo.pertinencia_.sum(axis=1), 1)
+
+
+ESCALAS = {"nivel_wazuh": ["3", "6", "10"], "severidade_suricata": ["3", "2", "1"]}
+
+
+def _janelas_e_preprocessador():
+    """Janelas cruas de dois comportamentos e um pré-processador ajustado nelas."""
+    rng = np.random.default_rng(0)
+    n = 40
+    rotina = rng.random(n) < 0.8
+    janelas = pd.DataFrame(
+        {
+            "n_alertas": np.where(rotina, 1, 40),
+            "alertas_w_acc_400": np.where(rotina, 0, 40),
+            "alertas_w_sys_dov": np.where(rotina, 1, 0),
+            "nivel_wazuh_max": pd.array(np.where(rotina, 3, 10), dtype="Int64"),
+            "severidade_suricata_mais_grave": pd.array([None] * n, dtype="Int64"),
+            "tipo_host": np.where(rotina, "mail", "webserver"),
+        }
+    )
+    entrada = list(janelas.columns)
+    preparado = janelas.assign(
+        nivel_wazuh_max=np.where(rotina, 1, 3), severidade_suricata_mais_grave=0
+    )
+    pre = ColumnTransformer(
+        [
+            ("numericas", MinMaxScaler(), entrada[:-1]),
+            ("nominal", OneHotEncoder(sparse_output=False), ["tipo_host"]),
+        ],
+        verbose_feature_names_out=False,
+    ).set_output(transform="pandas")
+    X = pre.fit_transform(preparado)
+    return janelas, pre, X, rotina
+
+
+def test_artefato_de_agrupamento_recebe_a_janela_crua_e_nomeia_o_grupo():
+    janelas, pre, X, _ = _janelas_e_preprocessador()
+    colunas = ["n_alertas", "alertas_w_acc_400", "alertas_w_sys_dov"]
+    kmeans = KMeans(n_clusters=2, n_init=10, random_state=0).fit(X[colunas].to_numpy())
+    nomes = {np.int64(g): f"grupo {g}" for g in range(2)}  # chaves do NumPy viram int
+
+    artefato = montar_artefato(kmeans, colunas, pre, ESCALAS, nomes)
+
+    # a janela crua traz um tipo de alerta que o treino não viu: fica de fora
+    crua = janelas.assign(alertas_s_nov=1)
+    grupos = artefato.predict(crua)
+    assert np.array_equal(grupos, kmeans.predict(X[colunas].to_numpy()))
+    assert np.array_equal(artefato[-2:].predict(X), grupos)
+    assert artefato[-1].nome(grupos[0]) == f"grupo {grupos[0]}"
+    assert artefato[-1].nome(7) is None
+
+
+def test_grupos_nomeados_treina_uma_copia_do_algoritmo():
+    X, _ = _nuvens()
+    algoritmo = KMeans(n_clusters=3, n_init=10, random_state=0)
+    grupos = GruposNomeados(algoritmo, {0: "a"}).fit(X)
+    assert not hasattr(algoritmo, "cluster_centers_")
+    assert np.array_equal(grupos.predict(X), grupos.labels_)

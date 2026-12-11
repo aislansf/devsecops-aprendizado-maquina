@@ -4,6 +4,7 @@ import pytest
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import MinMaxScaler, OneHotEncoder
 
+from src.data.janelas import PrepararEntrada
 from src.deployment.entradas import (
     ATRIBUTOS_REGRESSAO,
     codigo_da_coluna,
@@ -12,7 +13,6 @@ from src.deployment.entradas import (
     entropia,
     montar_bloco,
     montar_janela,
-    preparar_janela,
     prever_horizonte,
     proximo_bloco,
     tipos_host,
@@ -63,7 +63,7 @@ def test_montar_janela_recusa_contagem_negativa():
         montar_janela({"alertas_w_acc_400": -1}, "mail", 0)
 
 
-def test_preparar_janela_codifica_a_escala_e_aplica_o_preprocessador():
+def test_janela_do_formulario_passa_pelo_preprocessador_do_treino():
     treino = pd.DataFrame(
         {
             "n_alertas": [1, 10],
@@ -83,7 +83,7 @@ def test_preparar_janela_codifica_a_escala_e_aplica_o_preprocessador():
     pre.fit(treino)
 
     janela = montar_janela({"alertas_w_acc_400": 10}, "vpn", 0, nivel_wazuh_max=10)
-    X = preparar_janela(janela, pre, ESCALAS)
+    X = pre.transform(PrepararEntrada(ESCALAS, list(pre.feature_names_in_)).transform(janela))
 
     assert tipos_host(pre) == ["mail", "vpn"]
     assert X.loc[0, "n_alertas"] == pytest.approx(1.0)

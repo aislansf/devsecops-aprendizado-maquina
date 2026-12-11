@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator, OutlierMixin
+from sklearn.base import BaseEstimator, OutlierMixin, clone
 from sklearn.metrics import (
     average_precision_score,
     f1_score,
@@ -23,6 +23,9 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 from sklearn.neural_network import MLPRegressor
+from sklearn.pipeline import Pipeline
+
+from src.model.base import como_no_treino, pipeline_de_janela
 
 # ---------------------------------------------------------------------------------------------
 # Detectores no padrão do scikit-learn
@@ -252,3 +255,71 @@ def tempo_ate_primeiro_alarme(
             }
         )
     return pd.DataFrame(linhas)
+
+
+# ---------------------------------------------------------------------------------------------
+# Arquivo do modelo: da janela crua ao alarme, com o limiar
+# ---------------------------------------------------------------------------------------------
+
+
+class DetectorComLimiar(OutlierMixin, BaseEstimator):
+    """Um detector que guarda junto o limiar do alarme.
+
+    O limiar é o `percentil` do score de anomalia nas janelas normais do treino. `fit` treina
+    uma cópia de `detector` e calcula o limiar nas mesmas janelas; `ja_ajustado` envolve um
+    detector já treinado com um limiar já calculado. Segue a convenção do scikit-learn:
+    `score_samples` (maior = mais normal), `decision_function` (negativo = anomalia, o score
+    passou do limiar) e `predict` (-1 = anomalia, 1 = normal).
+    """
+
+    def __init__(self, detector, percentil: float = 99, nome: str | None = None):
+        self.detector = detector
+        self.percentil = percentil
+        self.nome = nome
+
+    def fit(self, X, y=None):
+        X = np.asarray(X)
+        self.detector_ = clone(self.detector).fit(X)
+        self.limiar_ = float(np.percentile(score_anomalia(self.detector_, X), self.percentil))
+        return self
+
+    @classmethod
+    def ja_ajustado(
+        cls, detector, limiar: float, percentil: float = 99, nome: str | None = None
+    ) -> DetectorComLimiar:
+        envoltorio = cls(detector, percentil, nome)
+        envoltorio.detector_ = detector
+        envoltorio.limiar_ = float(limiar)
+        return envoltorio
+
+    def score_samples(self, X) -> np.ndarray:
+        return np.asarray(self.detector_.score_samples(como_no_treino(self.detector_, X)))
+
+    def decision_function(self, X) -> np.ndarray:
+        return self.score_samples(X) + self.limiar_
+
+    def predict(self, X) -> np.ndarray:
+        return np.where(self.decision_function(X) < 0, -1, 1)
+
+
+def montar_artefato(
+    detector,
+    atributos: list[str],
+    preprocessador,
+    escalas: dict,
+    limiar: float,
+    percentil: float = 99,
+    nome: str | None = None,
+) -> Pipeline:
+    """O arquivo `models/anomalia_janelas.joblib`: da janela crua ao score e ao alarme.
+
+    Junta, já ajustados, tudo o que uma janela nova precisa (`pipeline_de_janela`): as escalas
+    ordinais, o pré-processador do notebook 03, os atributos e, no passo `detector`, o
+    vencedor com o limiar (`DetectorComLimiar`).
+
+    Recebe janelas no formato de `janelas_1min_host.parquet`: `score_anomalia(artefato, X)`
+    dá o score (maior = mais suspeito), `predict` dá -1 para alarme e `artefato[-1].limiar_`
+    é o limiar.
+    """
+    final = ("detector", DetectorComLimiar.ja_ajustado(detector, limiar, percentil, nome))
+    return pipeline_de_janela(preprocessador, escalas, atributos, final)

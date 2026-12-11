@@ -6,9 +6,9 @@ caminho do treino, peça por peça:
 1. tratamento dos alertas (notebook 02): tipo de host, linhas idênticas agrupadas em
    `n_alertas` e intervalo desde o alerta anterior do mesmo host;
 2. janelas de 1 minuto por host (`montar_janelas`, notebook 03);
-3. codificação das severidades pela escala ordinal e o pré-processador ajustado no treino
-   (notebook 03);
-4. o modelo de classificação (notebook 04-1), que devolve a fase provável e P(ataque).
+3. o arquivo `models/classificacao_fase.joblib` (notebook 04-1), que leva dentro tudo o que
+   vem depois: a codificação das severidades pela escala ordinal, o pré-processador ajustado
+   no treino (notebook 03) e o modelo, que devolve a fase provável e P(ataque).
 
 O serviço guarda, entre um lote e outro, o último alerta de cada host (para o intervalo) e o
 último minuto já classificado (para avisar de alertas atrasados), e registra um resumo de cada
@@ -31,8 +31,13 @@ import numpy as np
 import pandas as pd
 from sklearn.preprocessing import OneHotEncoder
 
-from src.data.janelas import CHAVE_JANELA, FALSO_POSITIVO, SEM_ROTULO, montar_janelas
-from src.model.classificacao import probabilidades
+from src.data.janelas import (
+    CHAVE_JANELA,
+    FALSO_POSITIVO,
+    SEM_ROTULO,
+    codificar_severidades,
+    montar_janelas,
+)
 
 COLUNAS_OBRIGATORIAS = [
     "cenario",
@@ -44,10 +49,6 @@ COLUNAS_OBRIGATORIAS = [
     "severidade_suricata",
 ]
 ROTULOS = ["fase", "evento", "ataque"]
-ESCALA_DA_COLUNA = {
-    "nivel_wazuh_max": "nivel_wazuh",
-    "severidade_suricata_mais_grave": "severidade_suricata",
-}
 TIPO_MAIL_NOMEADO = "mail_nomeado"
 LIMIAR_PADRAO = 0.5
 
@@ -102,69 +103,39 @@ def tratar_alertas(alertas: pd.DataFrame, ultimo_tempo: dict | None = None) -> p
     return df
 
 
-def ler_escalas(pasta_dados: str | Path) -> dict[str, list[str]]:
-    """Níveis de cada escala ordinal (`escala.csv`), na ordem."""
-    escala = pd.read_csv(Path(pasta_dados) / "escala.csv", sep=";", dtype={"nivel": str})
-    escala = escala.sort_values(["coluna", "ordem"])
-    return escala.groupby("coluna")["nivel"].apply(list).to_dict()
-
-
-def codificar_severidades(janelas: pd.DataFrame, escalas: dict) -> tuple[pd.DataFrame, int]:
-    """Troca as severidades pelo código da escala (0 = ausente), como no notebook 03.
-
-    Um valor fora da escala do treino vira 0 e é contado, em vez de derrubar o lote.
-    """
-    X = janelas.copy()
-    fora_da_escala = 0
-    for coluna, origem in ESCALA_DA_COLUNA.items():
-        niveis = pd.to_numeric(pd.Series(escalas[origem])).tolist()
-        codigo_do_nivel = {nivel: i + 1 for i, nivel in enumerate(niveis)}
-        valores = pd.to_numeric(X[coluna]).astype("Float64")
-        codigos = valores.map(codigo_do_nivel)
-        fora_da_escala += int((valores.notna() & codigos.isna()).sum())
-        X[coluna] = codigos.fillna(0).astype(int)
-    return X, fora_da_escala
-
-
 class ClassificadorJanelas:
     """Classifica lotes de alertas brutos em janelas de 1 minuto por host.
 
-    - `preprocessador`: o `ColumnTransformer` do notebook 03, já ajustado;
-    - `modelo`: o classificador do notebook 04-1; `atributos`: as colunas que ele espera;
-    - `escalas`: os níveis de `escala.csv`; a da `fase` desempata a fase da janela;
+    - `artefato`: o `Pipeline` de `models/classificacao_fase.joblib` (`montar_artefato`), que
+      vai da janela crua às probabilidades das fases. Dele saem as peças que o monitoramento
+      examina: o pré-processador, as escalas (a da `fase` desempata a fase da janela), os
+      atributos e o modelo;
     - `limiar`: P(ataque) a partir da qual a janela vira alarme (política do notebook 05).
     """
 
-    def __init__(self, preprocessador, modelo, atributos, escalas, limiar=LIMIAR_PADRAO):
-        self.preprocessador = preprocessador
-        self.modelo = modelo
-        self.atributos = list(atributos)
-        self.escalas = escalas
+    def __init__(self, artefato, limiar=LIMIAR_PADRAO):
+        self.artefato = artefato
+        self.preprocessador = artefato.named_steps["preprocessador"]
+        self.modelo = artefato.named_steps["modelo"]
+        self.atributos = list(artefato.named_steps["colunas"].colunas)
+        self.escalas = artefato.named_steps["entrada"].escalas
         self.limiar = float(limiar)
-        self.classes = np.asarray(modelo.classes_)
-        self.entrada = list(preprocessador.feature_names_in_)
+        self.classes = np.asarray(artefato.classes_)
+        self.entrada = list(artefato.named_steps["entrada"].colunas)
         self.ultimo_tempo_: dict = {}
         self.ultimo_minuto_: dict = {}
         self.historico_: list[dict] = []
 
     @classmethod
-    def carregar(
-        cls, pasta_modelos: str | Path = "models", pasta_dados: str | Path = "data/processed"
-    ) -> ClassificadorJanelas:
-        """Lê o pré-processador, o modelo e, se existir, a política de alarme do notebook 05."""
+    def carregar(cls, pasta_modelos: str | Path = "models") -> ClassificadorJanelas:
+        """Lê o modelo do notebook 04-1 e, se existir, a política de alarme do notebook 05."""
         pasta_modelos = Path(pasta_modelos)
         artefato = joblib.load(pasta_modelos / "classificacao_fase.joblib")
         politica = pasta_modelos / "politica_alarme.json"
         limiar = LIMIAR_PADRAO
         if politica.exists():
             limiar = json.loads(politica.read_text(encoding="utf-8"))["limiar_p_ataque"]
-        return cls(
-            preprocessador=joblib.load(pasta_modelos / "preprocessador_janelas.joblib"),
-            modelo=artefato["modelo"],
-            atributos=artefato["atributos"],
-            escalas=ler_escalas(pasta_dados),
-            limiar=limiar,
-        )
+        return cls(artefato, limiar=limiar)
 
     def _categorias_tipo_host(self) -> set:
         """Tipos de host que o codificador *one-hot* do pré-processador conhece."""
@@ -181,11 +152,8 @@ class ClassificadorJanelas:
         contagens = [c for c in X.columns if c.startswith("alertas_")]
         desconhecidas = sorted(set(contagens) - set(self.entrada))
 
-        # Tipos de alerta e IDS que não apareceram no lote valem zero
-        entrada = X.reindex(columns=self.entrada)
-        ausentes = [c for c in self.entrada if c.startswith("alertas_") and c not in X.columns]
-        entrada[ausentes] = 0
-        atributos = self.preprocessador.transform(entrada)[self.atributos]
+        # Tudo menos o modelo: tipos de alerta e IDS que não apareceram no lote valem zero
+        atributos = self.artefato[:-1].transform(janelas)
 
         avisos = {
             # tipos de alerta (ou IDS) que o treino não viu: ficam fora do modelo
@@ -224,7 +192,7 @@ class ClassificadorJanelas:
         atrasados = self._atrasados(tratados)
         janelas = montar_janelas(tratados, self.escalas["fase"])
         X, avisos = self.preparar(janelas)
-        proba = probabilidades(self.modelo, X)
+        proba = self.modelo.predict_proba(X)
         coluna_fp = list(self.classes).index(FALSO_POSITIVO)
 
         saida = janelas[[*CHAVE_JANELA, "inicio", "tipo_host", "n_alertas", "tipos_alerta"]].copy()
@@ -262,10 +230,9 @@ def main(argv=None) -> None:
     parser.add_argument("entrada", help="CSV de alertas, no formato de data/raw/alertas.csv")
     parser.add_argument("saida", help="CSV de saída: uma linha por janela classificada")
     parser.add_argument("--modelos", default="models", help="pasta dos modelos")
-    parser.add_argument("--dados", default="data/processed", help="pasta do escala.csv")
     args = parser.parse_args(argv)
 
-    servico = ClassificadorJanelas.carregar(args.modelos, args.dados)
+    servico = ClassificadorJanelas.carregar(args.modelos)
     fila = servico.classificar(pd.read_csv(args.entrada))
     fila.to_csv(args.saida, index=False)
     print(f"{len(fila)} janelas, {int(fila['alarme'].sum())} em alarme -> {args.saida}")

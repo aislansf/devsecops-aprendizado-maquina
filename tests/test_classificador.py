@@ -5,13 +5,9 @@ from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import OneHotEncoder
 from sklearn.tree import DecisionTreeClassifier
 
-from src.data.janelas import montar_janelas
-from src.deployment.classificador import (
-    ClassificadorJanelas,
-    codificar_severidades,
-    tipo_do_host,
-    tratar_alertas,
-)
+from src.data.janelas import codificar_severidades, montar_janelas
+from src.deployment.classificador import ClassificadorJanelas, tipo_do_host, tratar_alertas
+from src.model.classificacao import montar_artefato
 
 ESCALAS = {
     "fase": ["falso_positivo", "webshell"],
@@ -89,7 +85,8 @@ def _servico():
     atributos = preprocessador.fit(X).get_feature_names_out().tolist()
     y = np.where(X["n_alertas"] > 10, "webshell", "falso_positivo")
     modelo = DecisionTreeClassifier(random_state=0).fit(preprocessador.transform(X), y)
-    return ClassificadorJanelas(preprocessador, modelo, atributos, ESCALAS, limiar=0.5)
+    artefato = montar_artefato(modelo, atributos, preprocessador, ESCALAS)
+    return ClassificadorJanelas(artefato, limiar=0.5)
 
 
 def test_classificar_lote_novo_com_tipo_desconhecido_e_estado_entre_lotes():
